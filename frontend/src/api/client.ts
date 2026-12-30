@@ -1,8 +1,12 @@
 import axios from 'axios'
+import { staticPagesAdapter } from './staticAdapter'
+
+const isStaticPages = import.meta.env.VITE_STATIC_PAGES === 'true' && !import.meta.env.VITE_API_BASE_URL
 
 const api = axios.create({
   baseURL: import.meta.env.VITE_API_BASE_URL || '/api',
   timeout: 20000,
+  ...(isStaticPages ? { adapter: staticPagesAdapter } : {}),
 })
 
 api.interceptors.request.use((config) => {
@@ -19,6 +23,7 @@ let queue: Array<(token: string | null) => void> = []
 api.interceptors.response.use(
   (res) => res,
   async (err) => {
+    if (isStaticPages) return Promise.reject(err)
     const original = err.config
     if (err.response?.status === 401 && !original?._retry && !original?.url?.includes('/auth/login') && !original?.url?.includes('/auth/refresh')) {
       const refreshToken = localStorage.getItem('vq_refresh_token')

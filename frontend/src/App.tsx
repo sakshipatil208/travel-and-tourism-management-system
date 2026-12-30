@@ -1,5 +1,5 @@
 import React from 'react'
-import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom'
+import { BrowserRouter, HashRouter, Navigate, Route, Routes } from 'react-router-dom'
 import { AuthProvider, useAuth, roleHomePath } from './context/AuthContext'
 import { ThemeProvider } from './context/ThemeContext'
 import { CurrencyProvider } from './context/CurrencyContext'
@@ -42,12 +42,13 @@ function HomeRedirect() {
 }
 
 export default function App() {
+  const Router = import.meta.env.VITE_STATIC_PAGES === 'true' ? HashRouter : BrowserRouter
   return (
     <ThemeProvider>
       <I18nProvider>
         <AuthProvider>
           <CurrencyProvider>
-            <BrowserRouter>
+            <Router>
               <Routes>
                 <Route path="/auth" element={<AuthPage />} />
                 <Route path="/" element={<HomeRedirect />} />
@@ -72,7 +73,7 @@ export default function App() {
 
                 <Route path="*" element={<HomeRedirect />} />
               </Routes>
-            </BrowserRouter>
+            </Router>
           </CurrencyProvider>
         </AuthProvider>
       </I18nProvider>
