@@ -1,0 +1,23 @@
+# Zero-setup local development profile using H2 in MySQL compatibility mode.
+# Runs the exact same Flyway SQL migrations as production MySQL.
+spring:
+  datasource:
+    url: jdbc:h2:file:./data/voyageiq;MODE=MySQL;DATABASE_TO_LOWER=TRUE;CASE_INSENSITIVE_IDENTIFIERS=TRUE;AUTO_SERVER=TRUE
+    driver-class-name: org.h2.Driver
+    username: sa
+    password:
+  h2:
+    console:
+      enabled: true
+      path: /h2-console
+  jpa:
+    hibernate:
+      ddl-auto: validate
+    properties:
+      hibernate:
+        dialect: org.hibernate.dialect.H2Dialect
+
+logging:
+  level:
+    com.voyageiq: INFO
+    org.flywaydb: INFO

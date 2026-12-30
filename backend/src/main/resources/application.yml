@@ -1,0 +1,88 @@
+server:
+  port: ${SERVER_PORT:8080}
+
+spring:
+  application:
+    name: voyageiq-smart-travel
+  profiles:
+    active: ${SPRING_PROFILES_ACTIVE:dev}
+  jpa:
+    open-in-view: false
+    hibernate:
+      ddl-auto: validate
+    properties:
+      hibernate:
+        format_sql: false
+  flyway:
+    enabled: true
+    baseline-on-migrate: true
+    locations: classpath:db/migration
+  mail:
+    host: ${SMTP_HOST:}
+    port: ${SMTP_PORT:587}
+    username: ${SMTP_USERNAME:}
+    password: ${SMTP_PASSWORD:}
+    properties:
+      mail:
+        smtp:
+          auth: true
+          starttls:
+            enable: true
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info,metrics
+  endpoint:
+    health:
+      show-details: when_authorized
+  health:
+    mail:
+      enabled: false
+
+springdoc:
+  api-docs:
+    path: /v3/api-docs
+  swagger-ui:
+    path: /swagger-ui.html
+    tags-sorter: alpha
+    operations-sorter: alpha
+
+app:
+  jwt:
+    secret: ${JWT_SECRET:VoyageIQSuperSecretKeyForJwtSigningMustBeAtLeast256BitsLongChangeInProd2026!}
+    access-expiration-ms: ${JWT_ACCESS_EXP_MS:900000}       # 15 minutes
+    refresh-expiration-ms: ${JWT_REFRESH_EXP_MS:604800000}  # 7 days
+  cors:
+    allowed-origins: ${CORS_ALLOWED_ORIGINS:http://localhost:5173,http://127.0.0.1:5173,http://localhost:3000}
+  rate-limit:
+    requests-per-minute: ${RATE_LIMIT_RPM:180}
+    auth-requests-per-minute: ${AUTH_RATE_LIMIT_RPM:30}
+  integrations:
+    weather:
+      enabled: ${WEATHER_API_ENABLED:true}
+      base-url: ${WEATHER_API_URL:https://api.open-meteo.com/v1/forecast}
+    currency:
+      enabled: ${CURRENCY_API_ENABLED:true}
+      base-url: ${CURRENCY_API_URL:https://api.frankfurter.app}
+    llm:
+      enabled: ${LLM_API_ENABLED:false}
+      provider: ${LLM_PROVIDER:openai-compatible}
+      base-url: ${LLM_BASE_URL:https://api.openai.com/v1}
+      api-key: ${LLM_API_KEY:}
+      model: ${LLM_MODEL:gpt-4o-mini}
+    maps:
+      google-api-key: ${GOOGLE_MAPS_API_KEY:}
+    payment:
+      provider: ${PAYMENT_PROVIDER:sandbox}
+      stripe-secret-key: ${STRIPE_SECRET_KEY:}
+    booking-provider:
+      enabled: ${BOOKING_PROVIDER_ENABLED:false}
+      provider-name: ${BOOKING_PROVIDER_NAME:Sandbox Catalog}
+  scheduling:
+    weather-sync-cron: ${WEATHER_SYNC_CRON:0 0 */6 * * *}
+    currency-sync-cron: ${CURRENCY_SYNC_CRON:0 15 */12 * * *}
+    offer-expiry-cron: ${OFFER_EXPIRY_CRON:0 5 * * * *}
+    report-gen-cron: ${REPORT_GEN_CRON:0 30 2 * * *}
+    ai-insights-cron: ${AI_INSIGHTS_CRON:0 45 */4 * * *}
