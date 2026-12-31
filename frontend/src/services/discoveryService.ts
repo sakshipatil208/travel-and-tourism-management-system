@@ -58,6 +58,8 @@ const JUNK_PATTERNS = [
   /\bdiocese of\b/i, /\barchdiocese of\b/i, /\bpolice\b/i, /\bprison\b/i,
   /\bsubdivision\b/i, /\bneighborhood\b/i, /\broad\b$/i, /\bcolony\b$/i,
   /\bbank\b$/i, /\bcompany\b$/i, /\bcorporation\b$/i, /\bstation\b$/i,
+  /\bpilgrimage sites in\b/i, /\btemples$/i, /\briver$/i, /\bstate$/i,
+  /\bdistrict$/i, /\bdistrict,/i,
 ]
 
 // Exact aliases for alternate spellings (e.g. Nashik / Nasik)
@@ -130,16 +132,20 @@ function isAttractionLike(title: string, summary: string): boolean {
 
 function mentionsOtherDistrict(summary: string, focusLower: string, allowedTerms: string[], siblingDistricts: string[]): boolean {
   const sl = summary.toLowerCase()
-  for (const sib of siblingDistricts) {
+  const extraCheck = [...siblingDistricts, 'ahmednagar', 'aurangabad', 'osmanabad', 'bombay', 'poona', 'karjat', 'maval']
+  for (const sib of extraCheck) {
     const sibLow = sib.toLowerCase().replace(/\s+(city|suburban)$/i, '').trim()
     if (!sibLow || sibLow.length < 4 || sibLow === focusLower || allowedTerms.includes(sibLow)) continue
-    // Strong explicit signal: "in <OtherDistrict> district" or "located in <OtherDistrict>"
-    const re = new RegExp(`\\bin\\s+${sibLow.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?:\\s+district)?\\b`, 'i')
-    if (re.test(sl) && !allowedTerms.some((t) => sl.includes(t))) {
+    const esc = sibLow.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+    // Strong explicit check: "<OtherDistrict> district" OR "taluka, <OtherDistrict>" OR "in <OtherDistrict> district"
+    const strictRe = new RegExp(`\\b${esc}\\s+district\\b`, 'i')
+    if (strictRe.test(sl) && !new RegExp(`\\b${focusLower.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\s+district\\b`, 'i').test(sl)) {
       return true
     }
-    const strictRe = new RegExp(`located\\s+in\\s+(?:the\\s+)?${sibLow.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\s+district`, 'i')
-    if (strictRe.test(sl)) return true
+    const locatedRe = new RegExp(`(?:located|situated)\\s+in\\s+(?:the\\s+)?${esc}\\b`, 'i')
+    if (locatedRe.test(sl) && !sl.includes(focusLower)) {
+      return true
+    }
   }
   return false
 }
@@ -162,7 +168,7 @@ function getAllowedTerms(focus: string): string[] {
 
 async function wikiSearch(query: string, limit = 20): Promise<any[]> {
   try {
-    const url = `${WIKI_API}?action=query&format=json&origin=*&generator=search&gsrsearch=${encodeURIComponent(query)}&gsrlimit=${limit}&gsrnamespace=0&prop=pageimages|extracts|coordinates&piprop=thumbnail&pithumbsize=800&exintro=1&explaintext=1&exsentences=3&colimit=1`
+    const url = `${WIKI_API}?action=query&format=json&origin=*&generator=search&gsrsearch=${encodeURIComponent(query)}&gsrlimit=${limit}&gsrnamespace=0&prop=pageimages|extracts|coordinates&piprop=thumbnail&pithumbsize=800&exintro=1&explaintext=1&exsentences=3&colimit=max`
     const json = await (await fetch(url)).json()
     return Object.values(json?.query?.pages || {}) as any[]
   } catch { return [] }
@@ -170,7 +176,7 @@ async function wikiSearch(query: string, limit = 20): Promise<any[]> {
 
 async function wikiGeosearch(lat: number, lon: number, radius = 10000, limit = 50): Promise<any[]> {
   try {
-    const url = `${WIKI_API}?action=query&format=json&origin=*&generator=geosearch&ggscoord=${lat}|${lon}&ggsradius=${Math.min(10000, radius)}&ggslimit=${limit}&prop=pageimages|extracts|coordinates&piprop=thumbnail&pithumbsize=800&exintro=1&explaintext=1&exsentences=3&colimit=1`
+    const url = `${WIKI_API}?action=query&format=json&origin=*&generator=geosearch&ggscoord=${lat}|${lon}&ggsradius=${Math.min(10000, radius)}&ggslimit=${limit}&prop=pageimages|extracts|coordinates&piprop=thumbnail&pithumbsize=800&exintro=1&explaintext=1&exsentences=3&colimit=max`
     const json = await (await fetch(url)).json()
     return Object.values(json?.query?.pages || {}) as any[]
   } catch { return [] }
@@ -183,7 +189,7 @@ async function wikiBatchTitles(names: string[]): Promise<Record<string, any>> {
   await Promise.all(
     chunks.map(async (chunk) => {
       try {
-        const url = `${WIKI_API}?action=query&format=json&origin=*&redirects=1&titles=${encodeURIComponent(chunk.join('|'))}&prop=pageimages|extracts|coordinates&piprop=thumbnail&pithumbsize=700&exintro=1&explaintext=1&exsentences=2&colimit=1`
+        const url = `${WIKI_API}?action=query&format=json&origin=*&redirects=1&titles=${encodeURIComponent(chunk.join('|'))}&prop=pageimages|extracts|coordinates&piprop=thumbnail&pithumbsize=700&exintro=1&explaintext=1&exsentences=2&colimit=max`
         const json = await (await fetch(url)).json()
         const pages = Object.values(json?.query?.pages || {}) as any[]
         for (const p of pages) {
@@ -393,9 +399,10 @@ export async function fetchAllPlaces(
       if (distKm > maxKm) return
       verifiedLocation = true
     } else if (!fromGeo) {
-      // If no GPS coords, require extract to EXPLICITLY mention this district/town name!
-      const sl = `${title} ${summary}`.toLowerCase()
-      if (!allowedTerms.some((t) => sl.includes(t))) return
+      // STRICT: if a search result has NO GPS coords, its extract MUST explicitly state this exact district/city!
+      const sl = summary.toLowerCase()
+      const matchesSelf = sl.includes(focusLow) || (focusLow === 'nashik' && sl.includes('nasik')) || (focusLow === 'chhatrapati sambhajinagar' && sl.includes('aurangabad'))
+      if (!matchesSelf) return
       verifiedLocation = true
     }
 

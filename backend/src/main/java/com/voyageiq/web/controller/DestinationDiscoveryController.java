@@ -353,7 +353,7 @@ public class DestinationDiscoveryController {
                     + "&titles=" + titlesParam
                     + "&prop=pageimages|extracts|coordinates"
                     + "&piprop=thumbnail&pithumbsize=700"
-                    + "&exintro=1&explaintext=1&exsentences=2&colimit=1";
+                    + "&exintro=1&explaintext=1&exsentences=2&colimit=max";
                 String raw = wikiGet(url);
                 JsonNode pages = objectMapper.readTree(raw).path("query").path("pages");
                 if (pages.isObject()) {
@@ -424,7 +424,7 @@ public class DestinationDiscoveryController {
             String url = "https://en.wikipedia.org/w/api.php?action=query&format=json"
                 + "&generator=search&gsrsearch=" + enc + "&gsrlimit=" + limit + "&gsrnamespace=0"
                 + "&prop=pageimages|extracts|coordinates"
-                + "&piprop=thumbnail&pithumbsize=800&exintro=1&explaintext=1&exsentences=2&colimit=1";
+                + "&piprop=thumbnail&pithumbsize=800&exintro=1&explaintext=1&exsentences=2&colimit=max";
             parseWikiPages(wikiGet(url), list);
         } catch (Exception ignored) {}
         return list;
@@ -437,7 +437,7 @@ public class DestinationDiscoveryController {
                 "https://en.wikipedia.org/w/api.php?action=query&format=json"
                     + "&generator=geosearch&ggscoord=%.4f|%.4f&ggsradius=%d&ggslimit=%d"
                     + "&prop=pageimages|extracts|coordinates"
-                    + "&piprop=thumbnail&pithumbsize=800&exintro=1&explaintext=1&exsentences=2&colimit=1",
+                    + "&piprop=thumbnail&pithumbsize=800&exintro=1&explaintext=1&exsentences=2&colimit=max",
                 lat, lon, Math.min(10000, radiusMeters), limit);
             parseWikiPages(wikiGet(url), list);
         } catch (Exception ignored) {}
@@ -487,10 +487,12 @@ public class DestinationDiscoveryController {
 
     private boolean mentionsWrongDistrict(String summary, String focusLow, List<String> siblings) {
         String sl = summary.toLowerCase(Locale.ROOT);
-        for (String sib : siblings) {
+        List<String> check = new ArrayList<>(siblings);
+        check.addAll(List.of("ahmednagar", "aurangabad", "osmanabad", "karjat", "maval"));
+        for (String sib : check) {
             String low = sib.toLowerCase(Locale.ROOT).replaceAll("\\s+(city|suburban)$", "").trim();
             if (low.length() < 4 || low.equals(focusLow)) continue;
-            if (sl.contains("in " + low + " district") && !sl.contains(focusLow)) return true;
+            if (sl.contains(low + " district") && !sl.contains(focusLow + " district")) return true;
         }
         return false;
     }

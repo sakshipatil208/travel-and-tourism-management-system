@@ -542,7 +542,11 @@ export default function DestinationsPage() {
                       <div className="p-4 flex-1 flex flex-col justify-between gap-3">
                         <div>
                           <p className="text-[11px] font-semibold text-ocean-600 dark:text-turquoise-400 flex items-center gap-1">
-                            <MapPin className="h-3 w-3" /> {selDistrict}{selRegion ? `, ${selRegion.name}` : ''}
+                            <MapPin className="h-3 w-3 shrink-0" />
+                            <span className="truncate">
+                              {selDistrict}{selRegion ? `, ${selRegion.name}` : ''}
+                              {p.latitude != null && p.longitude != null ? ` · ${p.latitude.toFixed(3)}, ${p.longitude.toFixed(3)}` : ''}
+                            </span>
                           </p>
                           <h4 className="font-bold text-sm text-navy-900 dark:text-white mt-0.5 line-clamp-1">{p.title}</h4>
                           <p className="text-xs text-slate-600 dark:text-slate-300 mt-1 line-clamp-3">{p.summary}</p>
