@@ -254,27 +254,52 @@ public class DestinationDiscoveryController {
                 }
             }
 
-            // 3. Wikipedia Geosearch around district center coordinates (radius 35km, up to 50 nearby real landmarks!)
+            // 3. Wikipedia Geosearch around district center coordinates (exact verified GPS points!)
             Double[] coords = lookupCoords(focus + " " + context);
+            List<Map<String, Object>> geoCandidates = new ArrayList<>();
             if (coords != null) {
-                for (Map<String, Object> place : geosearchWikiPlaces(coords[0], coords[1], 35000, 45)) {
-                    String title = String.valueOf(place.get("title"));
-                    String key = title.toLowerCase(Locale.ROOT);
-                    if (existingNames.contains(key) || merged.containsKey(key)) continue;
-                    // Skip exact self-page
-                    if (key.equals(focus.toLowerCase(Locale.ROOT)) || key.equals(focus.toLowerCase(Locale.ROOT) + " district")) continue;
-                    place.put("countryName", country.getName());
-                    place.put("countryIso2", country.getIso2());
-                    place.put("regionName", resolvedRegion);
-                    place.put("districtName", resolvedDistrict);
-                    place.put("category", classifyPlace(title, String.valueOf(place.getOrDefault("summary", ""))));
-                    merged.put(key, place);
-                }
+                geoCandidates.addAll(geosearchWikiPlaces(coords[0], coords[1], 10000, 50));
             }
+            List<String> siblingDistricts = resolvedRegion != null ? getDistrictNames(country.getIso2(), resolvedRegion) : List.of();
+            String focusLow = focus.toLowerCase(Locale.ROOT).replaceAll("\\s+(district|city)$", "").trim();
+            double maxKm = resolvedDistrict != null ? 95.0 : (resolvedRegion != null ? 350.0 : 1200.0);
+
+            Map<String, Map<String, Object>> verified = new LinkedHashMap<>();
+            List<Map<String, Object>> candidates = new ArrayList<>(geoCandidates);
+            candidates.addAll(merged.values());
+            for (Map<String, Object> p : candidates) {
+                String t = String.valueOf(p.getOrDefault("title", "")).trim();
+                String s = String.valueOf(p.getOrDefault("summary", "")).trim();
+                String k = t.toLowerCase(Locale.ROOT);
+                if (t.isBlank() || existingNames.contains(k) || verified.containsKey(k)) continue;
+                if (k.equals(focusLow) || k.equals(focusLow + " district") || k.equals(focusLow + " city")) continue;
+                if (siblingDistricts.stream().anyMatch(sd -> sd.equalsIgnoreCase(t) && !sd.equalsIgnoreCase(focusLow))) continue;
+                if (mentionsWrongDistrict(s, focusLow, siblingDistricts)) continue;
+
+                Double lat = p.get("latitude") instanceof Number n ? n.doubleValue() : null;
+                Double lon = p.get("longitude") instanceof Number n ? n.doubleValue() : null;
+                if (lat != null && lon != null && coords != null) {
+                    double dist = haversineKm(coords[0], coords[1], lat, lon);
+                    if (dist > maxKm) continue; // Reject cross-district false results!
+                    p.put("distanceKm", Math.round(dist * 10.0) / 10.0);
+                    p.put("verifiedLocation", true);
+                } else {
+                    if (!(t + " " + s).toLowerCase(Locale.ROOT).contains(focusLow)) continue;
+                    p.put("verifiedLocation", true);
+                }
+                p.put("countryName", country.getName());
+                p.put("countryIso2", country.getIso2());
+                p.put("regionName", resolvedRegion);
+                p.put("districtName", resolvedDistrict);
+                p.putIfAbsent("category", classifyPlace(t, s));
+                verified.put(k, p);
+            }
+            merged.clear();
+            merged.putAll(verified);
 
             if (!merged.isEmpty()) {
-                source = curatedDtos.isEmpty() ? "WIKIPEDIA_LIVE" : "HUNTER_AND_WIKIPEDIA_LIVE";
-                note = "Discovered " + merged.size() + " real attractions & landmarks in " + scopeLabel + " via Wikipedia search & geosearch.";
+                source = curatedDtos.isEmpty() ? "VERIFIED_WIKIPEDIA_GPS" : "VERIFIED_GPS_AND_CATALOG";
+                note = "Verified " + merged.size() + " real attractions inside " + scopeLabel + " (GPS distance <= " + (int) maxKm + " km & district-checked).";
             }
         } catch (Exception ex) {
             note = "Live Wikipedia API temporarily unreachable. Showing Hunter local catalog.";
@@ -458,6 +483,25 @@ public class DestinationDiscoveryController {
         if (s.matches(".*\\b(hill|mountain|peak|trek|valley|sanctuary|national park|wildlife|forest|reserve|ghats)\\b.*")) return "ADVENTURE";
         if (s.matches(".*\\b(museum|gallery|art|vineyard|winery|smarak|memorial|cultural|market|bazaar)\\b.*")) return "CULTURAL";
         return "LANDMARK";
+    }
+
+    private boolean mentionsWrongDistrict(String summary, String focusLow, List<String> siblings) {
+        String sl = summary.toLowerCase(Locale.ROOT);
+        for (String sib : siblings) {
+            String low = sib.toLowerCase(Locale.ROOT).replaceAll("\\s+(city|suburban)$", "").trim();
+            if (low.length() < 4 || low.equals(focusLow)) continue;
+            if (sl.contains("in " + low + " district") && !sl.contains(focusLow)) return true;
+        }
+        return false;
+    }
+
+    private double haversineKm(double lat1, double lon1, double lat2, double lon2) {
+        double dLat = Math.toRadians(lat2 - lat1);
+        double dLon = Math.toRadians(lon2 - lon1);
+        double a = Math.sin(dLat / 2) * Math.sin(dLat / 2)
+            + Math.cos(Math.toRadians(lat1)) * Math.cos(Math.toRadians(lat2))
+            * Math.sin(dLon / 2) * Math.sin(dLon / 2);
+        return 6371.0 * 2.0 * Math.atan2(Math.sqrt(a), Math.sqrt(1.0 - a));
     }
 
     private String wikiGet(String url) {

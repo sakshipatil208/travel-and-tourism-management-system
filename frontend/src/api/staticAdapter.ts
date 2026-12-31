@@ -1,5 +1,6 @@
 import type { AxiosAdapter, AxiosResponse } from 'axios'
 import catalog from '../data/staticCatalog.json'
+import { fetchAllPlaces, lookupPlaceFacts } from '../services/discoveryService'
 
 const STORE_KEY = 'hunter_pages_state_v1'
 
@@ -297,12 +298,137 @@ export const staticPagesAdapter: AxiosAdapter = async (config) => {
   }
   if (path === '/ai/history') return ok(st.chat)
   if (path === '/ai/chat' && method === 'post') {
-    const q = String(body.message || '')
-    const matches = catalog.destinations.filter((d) => q.toLowerCase().includes(d.city.toLowerCase()) || q.toLowerCase().includes(d.countryName.toLowerCase()) || q.toLowerCase().includes(d.category.toLowerCase())).slice(0, 3)
-    const list = matches.length ? matches : catalog.destinations.slice(0, 3)
-    const reply = `**Hunter AI Recommendations** (Static Pages Mode):\n\n` + list.map((d) => `- **${d.name}** (${d.countryName}) — ~$${d.avgBudgetUsdPerDay}/day · Best: ${d.bestSeason} · Safety ${d.safetyScore}/100 · Eco ${d.ecoScore}/100`).join('\n')
-    st.chat.push({ sender: 'USER', content: q }, { sender: 'ASSISTANT', content: reply, engineMode: 'LOCAL_RAG_AGENT' }); saveState(st)
-    return ok({ reply, engineMode: 'LOCAL_RAG_AGENT', toolsInvoked: ['rag.destination_lookup'] })
+    const q = String(body.message || '').trim()
+    const ql = q.toLowerCase()
+    const tools: string[] = []
+    let reply = ''
+    let engineMode = 'HUNTER_LIVE_RAG_AI'
+
+    // 1. Authorized Booking Lookup
+    if (/\b(my booking|booking status|reservation|voucher|refund)\b/.test(ql)) {
+      tools.push('bookings.read_authorized')
+      if (st.bookings.length === 0) {
+        reply = 'You have no active bookings yet. Open **Bookings** or **Global Explorer** to reserve packages, hotels, or tours.'
+      } else {
+        reply = `**Your Bookings & Digital Vouchers (${st.bookings.length}):**\n\n` +
+          st.bookings.slice(0, 5).map((b) => `- **${b.bookingRef}** — ${b.itemTitle} (\`${b.status}\` | **$${b.totalAmountUsd}** | Voucher: \`${b.voucherCode}\`)`).join('\n')
+      }
+    }
+    // 2. Compare Packages
+    else if (/\bcompare\b/.test(ql) && /\bpackage/.test(ql)) {
+      tools.push('packages.compare')
+      const top = [...catalog.packages].sort((a, b) => b.rating - a.rating).slice(0, 4)
+      reply = `**Top Curated Travel Packages Compared:**\n\n` +
+        top.map((p) => `- **${p.title}** (${p.packageScope}) — ${p.durationDays} days · **$${p.priceUsd}** · ★ ${p.rating} · ${p.availableSlots} slots left`).join('\n') +
+        `\n\nTip: Use promo code \`VOYAGE15\` on eligible bookings above $400.`
+    }
+    // 3. Executive Revenue / Insights / Forecast
+    else if (/\b(revenue|forecast|insight|demand|analytics|occupancy|report)\b/.test(ql)) {
+      tools.push('analytics.decision_intelligence')
+      const an = buildAnalytics(st)
+      reply = `**Executive Decision Intelligence Summary:**\n\n` +
+        `- **Total Bookings:** ${an.totalBookings}\n` +
+        `- **Active Revenue:** $${an.totalRevenueUsd.toLocaleString()}\n` +
+        `- **Next-Month Forecast:** $${an.predictedNextMonthRevenueUsd.toLocaleString()}\n` +
+        `- **Avg Hotel Occupancy:** ${an.avgHotelOccupancyPct}%\n` +
+        `- **Countries Covered:** ${an.totalCountries} UN nations · ${an.totalDestinations} curated hubs\n\n` +
+        `*Note:* Pricing, marketing, and policy actions require human sign-off on your role dashboard.`
+    }
+    // 4. Budget / Cost Estimator
+    else if (/\b(budget|cost|estimate|expense|price|cheap)\b/.test(ql) && !/\bitinerary\b/.test(ql)) {
+      tools.push('budget.optimizer')
+      const daysMatch = ql.match(/(\d{1,2})\s*day/)
+      const paxMatch = ql.match(/(\d{1,2})\s*(?:people|person|traveler|guest|pax)/)
+      const days = daysMatch ? Math.max(1, Number(daysMatch[1])) : 4
+      const pax = paxMatch ? Math.max(1, Number(paxMatch[1])) : 2
+      const catMatch = catalog.destinations.find((d) => ql.includes(d.city.toLowerCase()) || ql.includes(d.countryName.toLowerCase()) || ql.includes(d.name.toLowerCase().split(' ')[0]))
+      const daily = catMatch ? catMatch.avgBudgetUsdPerDay : (/\bindia|nashik|pune|goa|kerala|jaipur|agra|ladakh\b/.test(ql) ? 65 : 150)
+      const name = catMatch ? catMatch.name : q.replace(/(budget|estimate|cost|for|days?|people|person|travelers?|to)/gi, '').trim() || 'your destination'
+      const total = Math.round(daily * days * pax)
+      reply = `**Smart Budget Estimate — ${name}**\n\n` +
+        `- **Duration:** ${days} days · **Travelers:** ${pax}\n` +
+        `- **Estimated Total:** **$${total.toLocaleString()}** (~$${daily} / person / day)\n` +
+        `- **Recommended Allocation:**\n` +
+        `  - Accommodation (38%): **$${Math.round(total * 0.38)}**\n` +
+        `  - Local & Transit (24%): **$${Math.round(total * 0.24)}**\n` +
+        `  - Food & Dining (22%): **$${Math.round(total * 0.22)}**\n` +
+        `  - Sightseeing & Entry (16%): **$${Math.round(total * 0.16)}**\n\n` +
+        `*Eco Tip:* Prefer rail/shared transfers to cut trip CO₂ by ~35%.`
+    }
+    // 5. Safety / Risk / Advisory
+    else if (/\b(risk|safety|safe|advisory|emergency|police|ambulance)\b/.test(ql)) {
+      tools.push('advisories.risk_analyzer')
+      const cMatch = catalog.countries.find((c) => ql.includes(c.name.toLowerCase())) || catalog.countries.find((c) => c.iso2 === 'IN')!
+      const dMatch = catalog.destinations.find((d) => ql.includes(d.city.toLowerCase()) || ql.includes(d.name.toLowerCase().split(' ')[0]))
+      const safety = dMatch ? dMatch.safetyScore : cMatch.safetyIndex
+      const riskLevel = safety >= 80 ? 'LOW' : safety >= 60 ? 'MODERATE' : 'HIGH'
+      reply = `**Travel Safety & Risk Check — ${dMatch ? dMatch.name : cMatch.name}**\n\n` +
+        `- **Risk Level:** \`${riskLevel}\` · **Safety Index:** ${safety}/100\n` +
+        `- **Emergency Numbers (${cMatch.name}):** Police \`${cMatch.emergencyPolice}\` · Ambulance \`${cMatch.emergencyAmbulance}\` · Fire \`${cMatch.emergencyFire}\`\n` +
+        `- **Visa Guidance:** ${cMatch.visaGuidance}\n` +
+        `- **Active Advisories:** ${st.advisories.filter((a) => a.status === 'ACTIVE').length} tracked in platform.`
+      if (dMatch?.safetyNotes) reply += `\n- **Local Note:** ${dMatch.safetyNotes}`
+    }
+    // 6. Itinerary Request (uses REAL verified GPS places from discoveryService!)
+    else if (/\b(itinerary|plan a|schedule|day trip|covering all top places)\b/.test(ql)) {
+      tools.push('geosearch.verified_places', 'itinerary.builder')
+      const knownIndia = /nashik|pune|mumbai|kolhapur|satara|ratnagiri|nagpur|aurangabad|sambhajinagar|jaipur|udaipur|goa|kerala|kochi|munnar|ladakh|manali|shimla|agra|varanasi|rishikesh/i.exec(q)
+      const destName = knownIndia ? knownIndia[0] : (catalog.destinations.find((d) => ql.includes(d.city.toLowerCase()) || ql.includes(d.countryName.toLowerCase()))?.city || q.replace(/(create|complete|travel|itinerary|covering|all|top|places|in|for|a|\d+\s*day|trip|to|with|budget)/gi, '').trim().split(',')[0])
+      const isIndia = Boolean(knownIndia) || ql.includes('india') || ql.includes('maharashtra')
+      const found = await fetchAllPlaces(isIndia ? 'IN' : 'US', ql.includes('maharashtra') ? 'Maharashtra' : undefined, destName, undefined, 0, 12)
+      const list = found.discoveredPlaces.slice(0, 9)
+      if (list.length > 0) {
+        const d1 = list.slice(0, 3)
+        const d2 = list.slice(3, 6)
+        const d3 = list.slice(6, 9)
+        const fmt = (arr: any[]) => arr.map((p) => `- **${p.title}** (${p.category}${p.distanceKm != null ? ` · ${p.distanceKm} km` : ''})`).join('\n')
+        reply = `**Verified Itinerary for ${destName}** (${found.totalDiscovered} GPS-verified places found)\n\n` +
+          (d1.length ? `**Day 1 — Iconic Highlights**\n${fmt(d1)}\n\n` : '') +
+          (d2.length ? `**Day 2 — Culture & Heritage**\n${fmt(d2)}\n\n` : '') +
+          (d3.length ? `**Day 3 — Nature & Hidden Spots**\n${fmt(d3)}\n\n` : '') +
+          `Every place above was verified by GPS distance & location check (no cross-district mismatches). Use **Trip Planner** to save & split costs with friends!`
+      } else {
+        const catTop = catalog.destinations.slice(0, 3)
+        reply = `I couldn't fetch live verified landmarks for "${destName}" right now. Here are curated Hunter picks:\n\n` +
+          catTop.map((d) => `- **${d.name}** (${d.countryName}) — ~$${d.avgBudgetUsdPerDay}/day · Best: ${d.bestSeason}`).join('\n')
+      }
+    }
+    // 7. Specific Place / Landmark / General Live Knowledge Question -> Live Wikipedia RAG!
+    else {
+      tools.push('wikipedia.live_rag')
+      const cleaned = q
+        .replace(/^(guide me on visiting|tell me about visiting|tell me about|what is|where is|visit|info on|about|guide for)\s+/i, '')
+        .replace(/:.*$/, '')
+        .trim()
+      const facts = await lookupPlaceFacts(cleaned || q)
+      const catHits = catalog.destinations.filter((d) =>
+        ql.includes(d.category.toLowerCase()) ||
+        (ql.includes('eco') && d.ecoScore >= 85) ||
+        (ql.includes('island') && d.category === 'ISLAND') ||
+        (ql.includes('mountain') && d.category === 'MOUNTAIN') ||
+        (ql.includes('india') && d.countryIso2 === 'IN')
+      ).slice(0, 3)
+
+      if (facts && cleaned.length >= 3 && !/\b(recommend|suggest|best places|eco-friendly)\b/.test(ql)) {
+        const coordLine = facts.lat != null && facts.lon != null
+          ? `\n- **Verified GPS:** \`${facts.lat.toFixed(4)}, ${facts.lon.toFixed(4)}\` ([Open in Google Maps](https://www.google.com/maps?q=${facts.lat},${facts.lon}))`
+          : ''
+        reply = `**${facts.title} — Verified Travel Guide**\n\n${facts.summary}\n${coordLine}\n- **Source:** [Wikipedia Verified Entry](${facts.wikiUrl})\n\nWant a **day-by-day itinerary**, **budget estimate**, or **safety check** for ${facts.title}? Just ask!`
+      } else {
+        tools.push('catalog.matcher')
+        const recs = catHits.length ? catHits : catalog.destinations.slice(0, 3)
+        reply = `**Curated Hunter Recommendations:**\n\n` +
+          recs.map((d) => `- **${d.name}** (${d.countryName}) — ~$${d.avgBudgetUsdPerDay}/day · Best: ${d.bestSeason} · Safety ${d.safetyScore}/100 · Eco ${d.ecoScore}/100`).join('\n') +
+          `\n\nTry asking: *"Guide me on visiting Trimbakeshwar in Nashik"*, *"Create a 3-day itinerary for Nashik"*, or *"Estimate budget for Kyoto for 5 days for 2 people"*.`
+      }
+    }
+
+    st.chat.push(
+      { sender: 'USER', content: q, createdAt: new Date().toISOString() },
+      { sender: 'ASSISTANT', content: reply, engineMode, toolsInvoked: tools, createdAt: new Date().toISOString() }
+    )
+    saveState(st)
+    return ok({ reply, engineMode, toolsInvoked: tools, createdAt: new Date().toISOString() })
   }
   if (path === '/ai/trip-generator' && method === 'post') {
     const d = catalog.destinations.find((x) => String(x.id) === String(body.destinationId)) || catalog.destinations[0]

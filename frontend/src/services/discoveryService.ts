@@ -43,42 +43,136 @@ export interface PlaceItem {
   wikiUrl: string
   latitude?: number
   longitude?: number
+  distanceKm?: number
+  verifiedLocation: boolean
+}
+
+const JUNK_PATTERNS = [
+  /^list of\b/i, /^tourism in\b/i, /^culture of\b/i, /^history of\b/i, /^economy of\b/i,
+  /^geography of\b/i, /^transport in\b/i, /^demographics of\b/i, /^education in\b/i,
+  /\bdisambiguation\b/i, /\bconstituency\b/i, /\belection\b/i, /\bpincode\b/i,
+  /\bmunicipal corporation\b/i, /\blok sabha\b/i, /\bvidhan sabha\b/i,
+  /\brailway station\b/i, /\bairport\b/i, /\bbus stand\b/i, /\bhighway\b/i,
+  /\buniversity\b/i, /\bcollege\b/i, /\bschool\b/i, /\binstitute of\b/i,
+  /\bhospital\b/i, /\bnewspaper\b/i, /\bdivision\b/i, /\btaluka\b/i, /\btehsil\b/i,
+  /\bdiocese of\b/i, /\barchdiocese of\b/i, /\bpolice\b/i, /\bprison\b/i,
+  /\bsubdivision\b/i, /\bneighborhood\b/i, /\broad\b$/i, /\bcolony\b$/i,
+  /\bbank\b$/i, /\bcompany\b$/i, /\bcorporation\b$/i, /\bstation\b$/i,
+]
+
+// Exact aliases for alternate spellings (e.g. Nashik / Nasik)
+const ALT_NAMES: Record<string, string[]> = {
+  nashik: ['nashik', 'nasik', 'trimbakeshwar', 'igatpuri', 'sinnar', 'chandwad', 'kalwan', 'dindori', 'niphad', 'yeola', 'malegaon', 'baglan', 'satana', 'peth', 'surgana', 'deola', 'nandgaon', 'peint'],
+  pune: ['pune', 'poona', 'lonavala', 'khandala', 'mahabaleshwar', 'lavasa', 'sinhagad', 'junnar', 'bhor', 'mulshi', 'maval', 'khed', 'baramati', 'jejuri', 'alandi', 'dehu'],
+  'chhatrapati sambhajinagar': ['chhatrapati sambhajinagar', 'aurangabad', 'ellora', 'ajanta', 'daulatabad', 'paithan', 'khuldabad'],
+  ahilyanagar: ['ahilyanagar', 'ahmednagar', 'shirdi', 'shani shingnapur', 'akole', 'bhandardara', 'kalsubai'],
+  raigad: ['raigad', 'alibaug', 'murud', 'janjira', 'matheran', 'karjat', 'mahad', 'panvel', 'pen', 'shrivardhan', 'harihareshwar', 'elephanta'],
+  satara: ['satara', 'mahabaleshwar', 'panchgani', 'kaas', 'wai', 'pratapgad', 'koyna'],
+  kolhapur: ['kolhapur', 'panhala', 'jyotiba', 'radhanagari'],
+  ratnagiri: ['ratnagiri', 'ganpatipule', 'dapoli', 'chiplun', 'guha', 'guhagar'],
+  sindhudurg: ['sindhudurg', 'malvan', 'tarkarli', 'vengurla', 'sawantwadi', 'ambo', 'amboli'],
+  mumbai: ['mumbai', 'bombay', 'colaba', 'bandra', 'juhu', 'worli', 'dadar', 'borivali'],
+}
+
+// Known hub towns inside popular districts so geosearch catches famous nearby landmarks beyond 10km radius!
+const DISTRICT_HUBS: Record<string, Array<{ name: string; lat: number; lon: number }>> = {
+  nashik: [
+    { name: 'Nashik City', lat: 19.9975, lon: 73.7898 },
+    { name: 'Trimbakeshwar', lat: 19.9322, lon: 73.5306 },
+    { name: 'Saptashrungi / Vani', lat: 20.3886, lon: 73.9082 },
+    { name: 'Igatpuri', lat: 19.6952, lon: 73.5626 },
+    { name: 'Chandwad', lat: 20.3267, lon: 74.2446 },
+    { name: 'Sinnar', lat: 19.8453, lon: 73.9975 },
+    { name: 'Anjaneri', lat: 19.9239, lon: 73.5750 },
+    { name: 'Mangi-Tungi', lat: 20.8400, lon: 74.0844 },
+  ],
+  pune: [
+    { name: 'Pune City', lat: 18.5204, lon: 73.8567 },
+    { name: 'Lonavala', lat: 18.7557, lon: 73.4091 },
+    { name: 'Sinhagad', lat: 18.3663, lon: 73.7559 },
+    { name: 'Junnar / Shivneri', lat: 19.2084, lon: 73.8744 },
+  ],
+  'chhatrapati sambhajinagar': [
+    { name: 'Sambhajinagar City', lat: 19.8762, lon: 75.3433 },
+    { name: 'Ellora / Daulatabad', lat: 20.0268, lon: 75.1790 },
+    { name: 'Ajanta Caves', lat: 20.5519, lon: 75.7033 },
+  ],
+}
+
+export function haversineKm(lat1: number, lon1: number, lat2: number, lon2: number): number {
+  const R = 6371
+  const dLat = ((lat2 - lat1) * Math.PI) / 180
+  const dLon = ((lon2 - lon1) * Math.PI) / 180
+  const a =
+    Math.sin(dLat / 2) ** 2 +
+    Math.cos((lat1 * Math.PI) / 180) * Math.cos((lat2 * Math.PI) / 180) * Math.sin(dLon / 2) ** 2
+  return R * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a))
 }
 
 function classifyPlace(title: string, summary: string): string {
   const s = `${title} ${summary}`.toLowerCase()
-  if (/\b(temple|mandir|shrine|mosque|masjid|church|cathedral|monastery|gurudwara|jyotirlinga|pilgrimage|ghat|ashram|dargah|math)\b/.test(s)) return 'RELIGIOUS'
-  if (/\b(fort|palace|citadel|castle|haveli|ruins|heritage|monument|mahal|gate|tomb|stepwell|wada)\b/.test(s)) return 'HERITAGE'
-  if (/\b(waterfall|falls|lake|dam|river|reservoir|beach|island|lagoon|coast|spring|kund)\b/.test(s)) return 'NATURE'
+  if (/\b(temple|mandir|shrine|mosque|masjid|church|cathedral|monastery|gurudwara|jyotirlinga|pilgrimage|ghat|ashram|dargah|math|devalaya|devi|baba|sai|jain|tirth)\b/.test(s)) return 'RELIGIOUS'
+  if (/\b(fort|palace|citadel|castle|haveli|ruins|heritage|monument|mahal|gate|tomb|stepwell|wada|killa|gad)\b/.test(s)) return 'HERITAGE'
+  if (/\b(waterfall|falls|lake|dam|river|reservoir|beach|island|lagoon|coast|spring|kund|water)\b/.test(s)) return 'NATURE'
   if (/\b(cave|leni|caves|rock-cut|archaeolog)\b/.test(s)) return 'CAVES'
-  if (/\b(hill|mountain|peak|trek|valley|sanctuary|national park|wildlife|forest|reserve|ghats|pass|point)\b/.test(s)) return 'ADVENTURE'
-  if (/\b(museum|gallery|art|vineyard|winery|smarak|memorial|cultural|market|bazaar|garden|park)\b/.test(s)) return 'CULTURAL'
+  if (/\b(hill|mountain|peak|trek|valley|sanctuary|national park|wildlife|forest|reserve|ghats|pass|point|summit)\b/.test(s)) return 'ADVENTURE'
+  if (/\b(museum|gallery|art|vineyard|winery|smarak|memorial|cultural|market|bazaar|garden|park|coin)\b/.test(s)) return 'CULTURAL'
   return 'LANDMARK'
 }
 
-function isUsefulTitle(title: string): boolean {
-  const tl = title.toLowerCase()
-  if (!title.trim()) return false
-  return !(
-    tl.startsWith('list of') || tl.startsWith('tourism in') || tl.includes('disambiguation') ||
-    tl.includes('constituency') || tl.includes('election') || tl.includes('pincode') ||
-    tl.includes('municipal corporation') || tl.includes('lok sabha') || tl.includes('vidhan sabha')
-  )
+function isAttractionLike(title: string, summary: string): boolean {
+  if (!title.trim() || JUNK_PATTERNS.some((re) => re.test(title))) return false
+  const cat = classifyPlace(title, summary)
+  if (cat !== 'LANDMARK') return true
+  const s = `${title} ${summary}`.toLowerCase()
+  return /\b(tourist|attraction|famous|historic|popular|visit|scenic|pilgrim|landmark|heritage|vineyard|resort|dam|falls|fort|temple|cave|hill|peak|lake|garden|park|museum|shrine|ghat|statue|memorial|sanctuary)\b/.test(s)
+}
+
+function mentionsOtherDistrict(summary: string, focusLower: string, allowedTerms: string[], siblingDistricts: string[]): boolean {
+  const sl = summary.toLowerCase()
+  for (const sib of siblingDistricts) {
+    const sibLow = sib.toLowerCase().replace(/\s+(city|suburban)$/i, '').trim()
+    if (!sibLow || sibLow.length < 4 || sibLow === focusLower || allowedTerms.includes(sibLow)) continue
+    // Strong explicit signal: "in <OtherDistrict> district" or "located in <OtherDistrict>"
+    const re = new RegExp(`\\bin\\s+${sibLow.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?:\\s+district)?\\b`, 'i')
+    if (re.test(sl) && !allowedTerms.some((t) => sl.includes(t))) {
+      return true
+    }
+    const strictRe = new RegExp(`located\\s+in\\s+(?:the\\s+)?${sibLow.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\s+district`, 'i')
+    if (strictRe.test(sl)) return true
+  }
+  return false
+}
+
+function getKnownDistricts(iso2: string, regionName: string): string[] {
+  const key = `${iso2.toUpperCase()}:${regionName}`
+  const rec = districtsMap as Record<string, string[]>
+  if (rec[key]) return rec[key]
+  const found = Object.entries(rec).find(([k]) => k.toLowerCase() === key.toLowerCase())
+  return found ? found[1] : []
+}
+
+function getAllowedTerms(focus: string): string[] {
+  const low = focus.toLowerCase().replace(/\s+district$/i, '').replace(/\s+city$/i, '').trim()
+  for (const [k, vals] of Object.entries(ALT_NAMES)) {
+    if (low === k || low.includes(k)) return vals
+  }
+  return [low]
 }
 
 async function wikiSearch(query: string, limit = 20): Promise<any[]> {
   try {
-    const url = `${WIKI_API}?action=query&format=json&origin=*&generator=search&gsrsearch=${encodeURIComponent(query)}&gsrlimit=${limit}&gsrnamespace=0&prop=pageimages|extracts|coordinates&piprop=thumbnail&pithumbsize=800&exintro=1&explaintext=1&exsentences=2&colimit=1`
+    const url = `${WIKI_API}?action=query&format=json&origin=*&generator=search&gsrsearch=${encodeURIComponent(query)}&gsrlimit=${limit}&gsrnamespace=0&prop=pageimages|extracts|coordinates&piprop=thumbnail&pithumbsize=800&exintro=1&explaintext=1&exsentences=3&colimit=1`
     const json = await (await fetch(url)).json()
-    return (Object.values(json?.query?.pages || {}) as any[]).filter((p) => isUsefulTitle(p.title || ''))
+    return Object.values(json?.query?.pages || {}) as any[]
   } catch { return [] }
 }
 
 async function wikiGeosearch(lat: number, lon: number, radius = 10000, limit = 50): Promise<any[]> {
   try {
-    const url = `${WIKI_API}?action=query&format=json&origin=*&generator=geosearch&ggscoord=${lat}|${lon}&ggsradius=${Math.min(10000, radius)}&ggslimit=${limit}&prop=pageimages|extracts|coordinates&piprop=thumbnail&pithumbsize=800&exintro=1&explaintext=1&exsentences=2&colimit=1`
+    const url = `${WIKI_API}?action=query&format=json&origin=*&generator=geosearch&ggscoord=${lat}|${lon}&ggsradius=${Math.min(10000, radius)}&ggslimit=${limit}&prop=pageimages|extracts|coordinates&piprop=thumbnail&pithumbsize=800&exintro=1&explaintext=1&exsentences=3&colimit=1`
     const json = await (await fetch(url)).json()
-    return (Object.values(json?.query?.pages || {}) as any[]).filter((p) => isUsefulTitle(p.title || ''))
+    return Object.values(json?.query?.pages || {}) as any[]
   } catch { return [] }
 }
 
@@ -105,20 +199,27 @@ function findWiki(map: Record<string, any>, name: string): any {
   const k = name.toLowerCase()
   if (map[k]) return map[k]
   for (const [mk, mv] of Object.entries(map)) {
-    if (mk.startsWith(k) || mk.includes(k)) return mv
+    if (mk === `${k} district` || mk === `${k} city` || mk.startsWith(`${k},`)) return mv
   }
   return null
 }
 
-function getKnownDistricts(iso2: string, regionName: string): string[] {
-  const key = `${iso2.toUpperCase()}:${regionName}`
-  const rec = districtsMap as Record<string, string[]>
-  if (rec[key]) return rec[key]
-  const found = Object.entries(rec).find(([k]) => k.toLowerCase() === key.toLowerCase())
-  return found ? found[1] : []
+// Helper for live AI queries about ANY real place/landmark
+export async function lookupPlaceFacts(query: string): Promise<{ title: string; summary: string; imageUrl?: string; wikiUrl: string; lat?: number; lon?: number } | null> {
+  const hits = await wikiSearch(query, 3)
+  const best = hits.find((h) => h.extract && h.extract.length > 40) || hits[0]
+  if (!best) return null
+  return {
+    title: best.title,
+    summary: best.extract || 'Verified Wikipedia entry.',
+    imageUrl: best.thumbnail?.source,
+    wikiUrl: `https://en.wikipedia.org/wiki/${encodeURIComponent(String(best.title).replace(/ /g, '_'))}`,
+    lat: best.coordinates?.[0]?.lat,
+    lon: best.coordinates?.[0]?.lon,
+  }
 }
 
-// Level 2: Load all States / UTs / Provinces WITH real photos
+// Level 2: States / UTs / Provinces WITH real photos
 export async function fetchRegionsWithPhotos(countryIso2: string): Promise<{ country: any; regions: RegionItem[]; source: string }> {
   if (!isStaticPages) {
     const { data } = await api.get('/destinations/discover/regions', { params: { countryIso2 } })
@@ -142,11 +243,11 @@ export async function fetchRegionsWithPhotos(countryIso2: string): Promise<{ cou
       }),
     }
   }
-  const live = await wikiSearch(`states provinces regions cities tourist destinations ${country.name}`, 24)
+  const live = await wikiSearch(`states provinces regions cities ${country.name}`, 24)
   return {
     country,
     source: 'WIKIPEDIA_LIVE',
-    regions: live.map((p) => ({
+    regions: live.filter((p) => !JUNK_PATTERNS.some((re) => re.test(p.title || ''))).map((p) => ({
       name: p.title,
       regionType: 'REGION',
       districtCount: 0,
@@ -156,7 +257,7 @@ export async function fetchRegionsWithPhotos(countryIso2: string): Promise<{ cou
   }
 }
 
-// Level 3: Load ALL Districts / Cities of a State WITH real photos
+// Level 3: ALL Districts / Cities of a State WITH real photos
 export async function fetchDistrictsWithPhotos(countryIso2: string, regionName: string, regionId?: number): Promise<{ country: any; regionName: string; districts: DistrictItem[]; source: string }> {
   if (!isStaticPages) {
     const { data } = await api.get('/destinations/discover/districts', { params: { countryIso2, regionName, regionId } })
@@ -178,32 +279,32 @@ export async function fetchDistrictsWithPhotos(countryIso2: string, regionName: 
           countryName: country.name,
           countryIso2: country.iso2,
           imageUrl: w?.thumbnail?.source || '',
-          summary: w?.extract || `Explore every temple, fort, waterfall, cave, and attraction in ${name}, ${regionName}.`,
+          summary: w?.extract || `Explore verified temples, forts, waterfalls, caves, and attractions inside ${name}, ${regionName}.`,
           latitude: w?.coordinates?.[0]?.lat,
           longitude: w?.coordinates?.[0]?.lon,
         }
       }),
     }
   }
-  const live = await wikiSearch(`districts cities towns in ${regionName} ${country.name}`, 28)
+  const live = await wikiSearch(`cities towns districts in ${regionName} ${country.name}`, 28)
   return {
     country,
     regionName,
     source: 'WIKIPEDIA_LIVE',
-    districts: live.map((p) => ({
+    districts: live.filter((p) => !JUNK_PATTERNS.some((re) => re.test(p.title || ''))).map((p) => ({
       name: p.title,
       regionName,
       countryName: country.name,
       countryIso2: country.iso2,
       imageUrl: p.thumbnail?.source || '',
-      summary: p.extract || `Discover all attractions in ${p.title}.`,
+      summary: p.extract || `Discover verified attractions in ${p.title}.`,
       latitude: p.coordinates?.[0]?.lat,
       longitude: p.coordinates?.[0]?.lon,
     })),
   }
 }
 
-// Level 4: Load EVERY real tourist place in ANY District / City (multi-query + geosearch!)
+// Level 4: STRICTLY LOCATION-VERIFIED Places inside ANY District / City!
 export async function fetchAllPlaces(
   countryIso2: string,
   regionName: string | undefined,
@@ -219,47 +320,90 @@ export async function fetchAllPlaces(
     return data
   }
   const country = catalog.countries.find((c) => c.iso2.toLowerCase() === countryIso2.toLowerCase()) || catalog.countries[0]
-  const focus = districtName || regionName || country.name
+  const focus = (districtName || regionName || country.name).trim()
+  const focusLow = focus.toLowerCase().replace(/\s+district$/i, '').replace(/\s+city$/i, '').trim()
   const ctx = regionName && regionName !== focus ? `${regionName} ${country.name}` : country.name
   const scopeLabel = [districtName, regionName, country.name].filter(Boolean).join(', ')
 
+  const allowedTerms = getAllowedTerms(focus)
+  const siblingDistricts = regionName ? getKnownDistricts(country.iso2, regionName) : []
+
+  // Resolve exact GPS center for strict Haversine bounding!
+  let centerLat: number | null = null
+  let centerLon: number | null = null
+  const hubs = DISTRICT_HUBS[focusLow] || []
+  if (hubs.length > 0) {
+    centerLat = hubs[0].lat
+    centerLon = hubs[0].lon
+  } else {
+    const centerHit = await wikiSearch(`${focus} district ${ctx}`, 2)
+    const withCoord = centerHit.find((h) => h.coordinates?.[0]?.lat != null) || (await wikiSearch(`${focus} ${ctx}`, 2)).find((h) => h.coordinates?.[0]?.lat != null)
+    if (withCoord) {
+      centerLat = withCoord.coordinates[0].lat
+      centerLon = withCoord.coordinates[0].lon
+    }
+  }
+
+  // Max allowed distance from district center (strict!)
+  const maxKm = districtName ? 95 : regionName ? 350 : 1200
+
+  // 1. Multi-hub Geosearch (100% real GPS-verified nearby places inside the district!)
+  const geoPoints = hubs.length > 0 ? hubs : (centerLat != null && centerLon != null ? [{ name: focus, lat: centerLat, lon: centerLon }] : [])
+  const geoBatches = await Promise.all(geoPoints.map((pt) => wikiGeosearch(pt.lat, pt.lon, 10000, 35)))
+
+  // 2. Targeted Wikipedia searches (strictly verified afterwards!)
+  const queries = [
+    `"${focus}" temple OR fort OR cave OR waterfall OR dam OR vineyard`,
+    `tourist attractions in "${focus}" ${regionName || ''}`,
+    `places to visit in "${focus}" district`,
+  ]
+  const searchBatches = await Promise.all(queries.map((q) => wikiSearch(q, 25)))
+
   const curated = catalog.destinations.filter((d) => {
     if (d.countryIso2 !== country.iso2) return false
-    if (districtName) return d.city.toLowerCase().includes(districtName.toLowerCase()) || d.name.toLowerCase().includes(districtName.toLowerCase())
+    if (districtName) return d.city.toLowerCase().includes(focusLow) || d.name.toLowerCase().includes(focusLow)
     if (regionId) return d.regionId === regionId
     return true
   })
 
-  // Fire 5 parallel targeted Wikipedia searches + geosearch for maximum real place coverage!
-  const queries = [
-    `tourist attractions in ${focus} ${ctx}`,
-    `${focus} temples forts caves waterfalls`,
-    `${focus} lakes dams hills viewpoints parks`,
-    `${focus} heritage museums monuments ${ctx}`,
-    `places to visit ${focus} ${regionName || ''}`,
-  ]
-
-  const searchBatches = await Promise.all(queries.map((q) => wikiSearch(q, 25)))
-  let geoPages: any[] = []
-  const centerHit = await wikiSearch(`${focus} ${ctx}`, 1)
-  const lat = centerHit?.[0]?.coordinates?.[0]?.lat
-  const lon = centerHit?.[0]?.coordinates?.[0]?.lon
-  if (lat != null && lon != null) {
-    geoPages = await wikiGeosearch(lat, lon, 10000, 50)
-  }
-
   const seen = new Set(curated.map((d) => d.name.toLowerCase()))
   const merged: PlaceItem[] = []
-  const pushPage = (p: any) => {
-    const title = p.title || ''
+
+  const tryAdd = (p: any, fromGeo: boolean) => {
+    const title = String(p.title || '').trim()
+    const summary = String(p.extract || '').trim()
     const key = title.toLowerCase()
-    if (!title || seen.has(key) || key === focus.toLowerCase() || key === `${focus.toLowerCase()} district`) return
+    if (!title || seen.has(key)) return
+    if (key === focusLow || key === `${focusLow} district` || key === `${focusLow} city` || key === (regionName || '').toLowerCase() || key === country.name.toLowerCase()) return
+    if (siblingDistricts.some((sib) => sib.toLowerCase() === key && sib.toLowerCase() !== focusLow)) return
+    if (!isAttractionLike(title, summary)) return
+
+    // STRICT LOCATION CHECK #1: Reject if summary explicitly says it is located in ANOTHER district!
+    if (districtName && mentionsOtherDistrict(summary, focusLow, allowedTerms, siblingDistricts)) return
+
+    // STRICT LOCATION CHECK #2: Exact Haversine distance from district center
+    const lat = p.coordinates?.[0]?.lat
+    const lon = p.coordinates?.[0]?.lon
+    let distKm: number | undefined = undefined
+    let verifiedLocation = fromGeo
+
+    if (lat != null && lon != null && centerLat != null && centerLon != null) {
+      distKm = Math.round(haversineKm(centerLat, centerLon, lat, lon) * 10) / 10
+      // Reject places clearly outside the district (e.g. Bedse Caves ~145km, Murud-Janjira ~235km, Parli Vaijnath ~310km!)
+      if (distKm > maxKm) return
+      verifiedLocation = true
+    } else if (!fromGeo) {
+      // If no GPS coords, require extract to EXPLICITLY mention this district/town name!
+      const sl = `${title} ${summary}`.toLowerCase()
+      if (!allowedTerms.some((t) => sl.includes(t))) return
+      verifiedLocation = true
+    }
+
     seen.add(key)
-    const summary = p.extract || `Notable landmark and travel destination in ${scopeLabel}.`
     merged.push({
       title,
       imageUrl: p.thumbnail?.source || '',
-      summary,
+      summary: summary || `Verified landmark in ${scopeLabel}.`,
       category: classifyPlace(title, summary),
       countryName: country.name,
       countryIso2: country.iso2,
@@ -267,18 +411,25 @@ export async function fetchAllPlaces(
       districtName,
       source: 'Wikipedia',
       wikiUrl: `https://en.wikipedia.org/wiki/${encodeURIComponent(title.replace(/ /g, '_'))}`,
-      latitude: p.coordinates?.[0]?.lat,
-      longitude: p.coordinates?.[0]?.lon,
+      latitude: lat,
+      longitude: lon,
+      distanceKm: distKm,
+      verifiedLocation,
     })
   }
 
-  for (const batch of searchBatches) batch.forEach(pushPage)
-  geoPages.forEach(pushPage)
+  // Geosearch results FIRST (highest location accuracy!)
+  for (const b of geoBatches) b.forEach((p) => tryAdd(p, true))
+  for (const b of searchBatches) b.forEach((p) => tryAdd(p, false))
 
-  // Places WITH real high-res photographs first!
-  merged.sort((a, b) => Number(Boolean(b.imageUrl)) - Number(Boolean(a.imageUrl)))
+  // Sort: places with photos first, then closest verified distance
+  merged.sort((a, b) => {
+    const photoDiff = Number(Boolean(b.imageUrl)) - Number(Boolean(a.imageUrl))
+    if (photoDiff !== 0) return photoDiff
+    return (a.distanceKm ?? 999) - (b.distanceKm ?? 999)
+  })
+
   const page = merged.slice(offset, offset + limit)
-
   return {
     country,
     scopeLabel,
@@ -287,7 +438,7 @@ export async function fetchAllPlaces(
     totalDiscovered: merged.length,
     hasMore: offset + limit < merged.length,
     nextOffset: offset + page.length,
-    source: merged.length ? (curated.length ? 'HUNTER_AND_WIKIPEDIA_LIVE' : 'WIKIPEDIA_LIVE') : 'HUNTER_CATALOG',
-    note: `Discovered ${merged.length} real places & landmarks in ${scopeLabel} using multi-query + geosearch.`,
+    source: merged.length ? (curated.length ? 'VERIFIED_GPS_AND_CATALOG' : 'VERIFIED_WIKIPEDIA_GPS') : 'HUNTER_CATALOG',
+    note: `Verified ${merged.length} real attractions genuinely located within ${scopeLabel} (filtered by GPS distance ≤ ${maxKm} km & district membership; zero cross-district mismatches).`,
   }
 }

@@ -533,9 +533,9 @@ export default function DestinationsPage() {
                         <span className="absolute top-2.5 left-2.5 vq-badge bg-navy-900/80 text-white backdrop-blur text-[10px]">
                           {p.category}
                         </span>
-                        {p.imageUrl && (
-                          <span className="absolute top-2.5 right-2.5 vq-badge bg-white/85 text-navy-900 text-[10px]">
-                            Photo
+                        {p.distanceKm != null && (
+                          <span className="absolute top-2.5 right-2.5 vq-badge bg-emerald-500/90 text-white text-[10px] backdrop-blur">
+                            ✓ {p.distanceKm} km
                           </span>
                         )}
                       </div>
@@ -547,16 +547,28 @@ export default function DestinationsPage() {
                           <h4 className="font-bold text-sm text-navy-900 dark:text-white mt-0.5 line-clamp-1">{p.title}</h4>
                           <p className="text-xs text-slate-600 dark:text-slate-300 mt-1 line-clamp-3">{p.summary}</p>
                         </div>
-                        <div className="flex items-center justify-between pt-2 border-t border-slate-100 dark:border-slate-800 text-xs">
+                        <div className="flex items-center justify-between gap-2 pt-2 border-t border-slate-100 dark:border-slate-800 text-xs">
                           <button
-                            onClick={() => navigate(`/ai?prompt=${encodeURIComponent(`Guide me on visiting ${p.title} in ${selDistrict}, ${selRegion?.name || ''}, ${selCountry.name}: best time, entry info, and nearby spots`)}`)}
+                            onClick={() => navigate(`/ai?prompt=${encodeURIComponent(`Guide me on visiting ${p.title} in ${selDistrict}, ${selRegion?.name || ''}, ${selCountry.name}`)}`)}
                             className="font-bold text-ocean-600 dark:text-turquoise-400 hover:underline inline-flex items-center gap-1"
                           >
                             <Bot className="h-3.5 w-3.5" /> Ask AI
                           </button>
-                          <a href={p.wikiUrl} target="_blank" rel="noreferrer" className="font-semibold text-slate-500 hover:text-navy-900 dark:hover:text-white inline-flex items-center gap-1">
-                            Details <ExternalLink className="h-3 w-3" />
-                          </a>
+                          <div className="flex items-center gap-2.5">
+                            {p.latitude != null && p.longitude != null && (
+                              <a
+                                href={`https://www.google.com/maps?q=${p.latitude},${p.longitude}`}
+                                target="_blank"
+                                rel="noreferrer"
+                                className="font-semibold text-emerald-600 dark:text-emerald-400 hover:underline inline-flex items-center gap-0.5"
+                              >
+                                <MapPin className="h-3 w-3" /> Map
+                              </a>
+                            )}
+                            <a href={p.wikiUrl} target="_blank" rel="noreferrer" className="font-semibold text-slate-500 hover:text-navy-900 dark:hover:text-white inline-flex items-center gap-1">
+                              Info <ExternalLink className="h-3 w-3" />
+                            </a>
+                          </div>
                         </div>
                       </div>
                     </div>
