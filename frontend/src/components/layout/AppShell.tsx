@@ -84,9 +84,11 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
       <aside className={`fixed lg:sticky top-0 left-0 z-50 h-screen w-64 shrink-0 bg-navy-900 text-white flex flex-col transition-transform duration-200 ${sidebarOpen ? 'translate-x-0' : '-translate-x-full lg:translate-x-0'}`}>
         <div className="flex items-center justify-between px-5 h-16 border-b border-white/10">
           <Link to={roleHomePath(user?.role)} className="flex items-center gap-2.5">
-            <div className="h-9 w-9 rounded-xl bg-gradient-to-br from-ocean-500 to-turquoise-400 flex items-center justify-center shadow-lg">
-              <Globe2 className="h-5 w-5 text-white" />
-            </div>
+            <img
+              src={`${import.meta.env.BASE_URL}hunter-logo.jpg`}
+              alt="Hunter Logo"
+              className="h-9 w-9 rounded-xl object-cover shadow-lg border border-turquoise-400/30"
+            />
             <div>
               <span className="font-extrabold tracking-tight text-lg leading-none block">Hunt<span className="text-turquoise-400">er</span></span>
               <span className="text-[10px] tracking-wide text-turquoise-300/85">Hunt Your Next Horizon.</span>

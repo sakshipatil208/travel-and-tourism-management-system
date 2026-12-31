@@ -59,9 +59,11 @@ export default function AuthPage() {
         <div className="absolute inset-0 bg-gradient-to-br from-navy-950/95 via-navy-900/85 to-ocean-700/70" />
 
         <div className="relative z-10 flex items-center gap-3">
-          <div className="h-11 w-11 rounded-2xl bg-gradient-to-br from-ocean-500 to-turquoise-400 flex items-center justify-center shadow-xl">
-            <Globe2 className="h-6 w-6 text-white" />
-          </div>
+          <img
+            src={`${import.meta.env.BASE_URL}hunter-logo.jpg`}
+            alt="Hunter Logo"
+            className="h-12 w-12 rounded-2xl object-cover shadow-xl border border-turquoise-400/30"
+          />
           <div>
             <p className="text-2xl font-extrabold tracking-tight">Hunt<span className="text-turquoise-400">er</span></p>
             <p className="text-xs uppercase tracking-widest text-turquoise-300/90">Hunt Your Next Horizon.</p>
@@ -106,8 +108,12 @@ export default function AuthPage() {
           animate={{ opacity: 1, y: 0 }}
           className="w-full max-w-md vq-card p-8 shadow-elevated"
         >
-          <div className="flex items-center gap-2 lg:hidden mb-6">
-            <Globe2 className="h-7 w-7 text-ocean-600" />
+          <div className="flex items-center gap-2.5 lg:hidden mb-6">
+            <img
+              src={`${import.meta.env.BASE_URL}hunter-logo.jpg`}
+              alt="Hunter Logo"
+              className="h-10 w-10 rounded-xl object-cover shadow border border-ocean-500/20"
+            />
             <div>
               <span className="text-2xl font-extrabold text-navy-900 dark:text-white leading-none block">Hunt<span className="text-turquoise-500">er</span></span>
               <span className="text-[10px] uppercase tracking-widest text-ocean-600 dark:text-turquoise-400 font-semibold">Hunt Your Next Horizon.</span>

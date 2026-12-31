@@ -1,3 +1,7 @@
+<p align="center">
+  <img src="hunter-logo.jpg" alt="Hunter — Hunt Your Next Horizon." width="220" />
+</p>
+
 # Hunter — Hunt Your Next Horizon.
 
 **Production-ready, full-stack AI-Powered Smart Travel & Tourism Management System.**  
