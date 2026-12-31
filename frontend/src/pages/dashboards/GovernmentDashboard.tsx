@@ -1,7 +1,9 @@
 import React, { useEffect, useState } from 'react'
-import { Landmark, TrendingUp, AlertTriangle, Globe2, Plus, CheckCircle2 } from 'lucide-react'
+import { Link } from 'react-router-dom'
+import { Landmark, TrendingUp, AlertTriangle, Globe2, Plus, CheckCircle2, MapPin } from 'lucide-react'
 import { BarChart, Bar, XAxis, YAxis, Tooltip, ResponsiveContainer, CartesianGrid, ScatterChart, Scatter, ZAxis } from 'recharts'
 import api from '../../api/client'
+import { fetchRegionsWithPhotos } from '../../services/discoveryService'
 import { KpiCard, StatusBadge, AiInsightsPanel } from '../../components/ui/Common'
 import type { AiRecommendation } from '../../types'
 
@@ -27,6 +29,9 @@ export default function GovernmentDashboard() {
     setAdvisories(adv.data)
     setInsights(ai.data)
     setCountries(ctry.data)
+    fetchRegionsWithPhotos('IN').then((res) => {
+      if (res.regions?.length) setIndiaRegions(res.regions)
+    }).catch(() => {})
   }
 
   useEffect(() => { load() }, [])
@@ -153,6 +158,42 @@ export default function GovernmentDashboard() {
                 </button>
               )}
             </div>
+          ))}
+        </div>
+      </div>
+
+      {/* State & UT Visual Gallery with Photos */}
+      <div className="space-y-3">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <h3 className="font-bold text-navy-900 dark:text-white text-base">Top Emerging States &amp; UTs Showcase</h3>
+            <p className="text-xs text-slate-500">Live photography across India&apos;s fastest-growing tourism regions</p>
+          </div>
+          <Link to="/destinations" className="text-xs font-bold text-ocean-600 dark:text-turquoise-400 hover:underline">
+            Explore all 36 states &amp; districts →
+          </Link>
+        </div>
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+          {emerging.slice(0, 8).map((r) => (
+            <Link key={r.name} to="/destinations" className="vq-card overflow-hidden group hover:shadow-elevated transition flex flex-col">
+              <div className="relative h-36 overflow-hidden bg-gradient-to-br from-navy-900 via-ocean-700 to-turquoise-600">
+                {r.imageUrl ? (
+                  <img src={r.imageUrl} alt={r.name} loading="lazy" className="w-full h-full object-cover group-hover:scale-105 transition duration-500" />
+                ) : (
+                  <div className="w-full h-full flex items-center justify-center text-white/80"><MapPin className="h-7 w-7" /></div>
+                )}
+                <div className="absolute inset-0 bg-gradient-to-t from-navy-950/85 via-transparent" />
+                <span className="absolute top-2 right-2 vq-badge bg-emerald-500/90 text-white text-[10px]">+{r.growthRatePct}%</span>
+                <div className="absolute bottom-2.5 left-3 right-3 text-white">
+                  <p className="font-extrabold text-sm leading-tight truncate">{r.name}</p>
+                  <p className="text-[10px] text-sky-100/90">Capital: {r.capitalCity}</p>
+                </div>
+              </div>
+              <div className="p-3 flex items-center justify-between text-[11px] text-slate-600 dark:text-slate-300">
+                <span><strong>{((r.touristArrivalsAnnual || 0) / 1_000_000).toFixed(2)}M</strong> arrivals</span>
+                <span>Infra <strong>{r.infrastructureScore}/100</strong></span>
+              </div>
+            </Link>
           ))}
         </div>
       </div>

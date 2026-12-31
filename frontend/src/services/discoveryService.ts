@@ -235,18 +235,31 @@ export async function fetchRegionsWithPhotos(countryIso2: string): Promise<{ cou
   const dbRegs = catalog.regions.filter((r) => r.countryIso2 === country.iso2)
   if (dbRegs.length > 0) {
     const infoMap = await wikiBatchTitles(dbRegs.map((r) => r.name))
-    return {
-      country,
-      source: 'HUNTER_AND_WIKIPEDIA_LIVE',
-      regions: dbRegs.map((r) => {
+    const resolved = await Promise.all(
+      dbRegs.map(async (r) => {
         const w = findWiki(infoMap, r.name)
+        let imageUrl: string = w?.thumbnail?.source || ''
+        let summary: string = w?.extract || ''
+        if (!imageUrl) {
+          const hits = await wikiSearch(`${r.name} ${country.name} tourism`, 2)
+          const withImg = hits.find((h) => h.thumbnail?.source)
+          if (withImg) {
+            imageUrl = withImg.thumbnail.source
+            if (!summary) summary = withImg.extract || ''
+          }
+        }
         return {
           ...r,
           districtCount: getKnownDistricts(country.iso2, r.name).length,
-          imageUrl: w?.thumbnail?.source || '',
-          summary: w?.extract || '',
+          imageUrl,
+          summary,
         }
-      }),
+      })
+    )
+    return {
+      country,
+      source: 'HUNTER_AND_WIKIPEDIA_LIVE',
+      regions: resolved,
     }
   }
   const live = await wikiSearch(`states provinces regions cities ${country.name}`, 24)

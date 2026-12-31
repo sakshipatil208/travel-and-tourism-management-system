@@ -54,7 +54,8 @@ export default function DestinationsPage() {
   const [view, setView] = useState<'browse' | 'regions' | 'districts' | 'places'>('browse')
   const [allCountries, setAllCountries] = useState<any[]>([])
   const [destinations, setDestinations] = useState<Destination[]>([])
-  const [indiaRegions, setIndiaRegions] = useState<any[]>([])
+  const [indiaRegions, setIndiaRegions] = useState<RegionItem[]>([])
+  const [loadingIndia, setLoadingIndia] = useState(false)
   const [geoSummary, setGeoSummary] = useState<any>(null)
 
   // Filter bar state for Browse tab
@@ -97,6 +98,11 @@ export default function DestinationsPage() {
       }
     })
     api.get('/geo/countries/IN/regions').then((r) => setIndiaRegions(r.data))
+    setLoadingIndia(true)
+    fetchRegionsWithPhotos('IN')
+      .then((res) => { if (res.regions?.length) setIndiaRegions(res.regions) })
+      .catch(() => {})
+      .finally(() => setLoadingIndia(false))
   }, [])
 
   // --- DRILL-DOWN ACTIONS ---
@@ -668,34 +674,55 @@ export default function DestinationsPage() {
       )}
 
       {view === 'browse' && tab === 'india' && (
-        <div className="space-y-3">
-          <p className="text-xs text-slate-500">Click ANY State or UT (e.g., <strong>Maharashtra</strong>) to see <strong>ALL its districts with images</strong> (including Nashik, Pune, Mumbai, etc.) and every attraction inside!</p>
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
+        <div className="space-y-4">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <p className="text-xs text-slate-500">
+              Click ANY State or UT (e.g., <strong>Maharashtra</strong>) to see <strong>ALL its districts with images</strong> (including Nashik, Pune, Mumbai, etc.) and every GPS-verified attraction inside!
+            </p>
+            {loadingIndia && (
+              <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-ocean-600 dark:text-turquoise-400">
+                <Loader2 className="h-3.5 w-3.5 animate-spin" /> Loading state photos...
+              </span>
+            )}
+          </div>
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-5">
             {indiaRegions.map((r) => (
               <div
-                key={r.id}
+                key={r.name}
                 onClick={() => {
                   const india = allCountries.find((c) => c.iso2 === 'IN') || { iso2: 'IN', name: 'India', continent: 'Asia', capital: 'New Delhi', currencyCode: 'INR', primaryLanguage: 'Hindi / English', safetyIndex: 76 }
-                  openRegion({ id: r.id, code: r.code, name: r.name, regionType: r.regionType, capitalCity: r.capitalCity, districtCount: 0 }, india)
+                  openRegion(r, india)
                 }}
-                className="vq-card p-4 cursor-pointer group hover:shadow-elevated hover:border-turquoise-400 transition"
+                className="vq-card overflow-hidden cursor-pointer group hover:shadow-elevated hover:border-turquoise-400 transition flex flex-col"
               >
-                <div className="flex justify-between items-start">
-                  <div>
-                    <span className="vq-badge bg-ocean-600/10 text-ocean-700 dark:text-turquoise-400">{r.regionType.replace('_', ' ')}</span>
-                    <h3 className="font-bold text-navy-900 dark:text-white mt-1 group-hover:text-ocean-600 dark:group-hover:text-turquoise-400 transition">{r.name}</h3>
-                    <p className="text-xs text-slate-500">Capital: {r.capitalCity}</p>
+                <div className="relative h-44 overflow-hidden">
+                  <SafeImage src={r.imageUrl} alt={r.name} fallbackLabel={r.name} />
+                  <div className="absolute inset-0 bg-gradient-to-t from-navy-950/85 via-navy-950/20 to-transparent" />
+                  <div className="absolute top-2.5 left-2.5 right-2.5 flex items-center justify-between gap-1.5">
+                    <span className="vq-badge bg-navy-900/80 backdrop-blur text-white text-[10px]">
+                      {r.regionType.replace('_', ' ')}
+                    </span>
+                    {r.districtCount > 0 && (
+                      <span className="vq-badge bg-turquoise-500 text-white text-[10px]">
+                        {r.districtCount} Districts
+                      </span>
+                    )}
                   </div>
-                  <span className="font-mono text-xs font-bold text-slate-400">{r.code}</span>
+                  <div className="absolute bottom-3 left-3 right-3 text-white">
+                    <h3 className="font-extrabold text-base leading-tight drop-shadow">{r.name}</h3>
+                    <p className="text-[11px] text-sky-100/90">Capital: {r.capitalCity || '—'} · <span className="font-mono">{r.code}</span></p>
+                  </div>
                 </div>
-                <div className="mt-3 pt-3 border-t border-slate-100 dark:border-slate-800 grid grid-cols-3 gap-2 text-xs">
-                  <div><p className="text-[10px] text-slate-400">Arrivals</p><p className="font-bold">{(r.touristArrivalsAnnual / 1_000_000).toFixed(2)}M</p></div>
-                  <div><p className="text-[10px] text-slate-400">Infra</p><p className="font-bold">{r.infrastructureScore}/100</p></div>
-                  <div className="text-right"><p className="text-[10px] text-slate-400">Growth</p><p className="font-bold text-emerald-600">+{r.growthRatePct}%</p></div>
+                <div className="p-3.5 flex-1 flex flex-col justify-between gap-2">
+                  <div className="grid grid-cols-3 gap-2 text-xs">
+                    <div><p className="text-[10px] text-slate-400">Arrivals</p><p className="font-bold">{((r.touristArrivalsAnnual || 0) / 1_000_000).toFixed(2)}M</p></div>
+                    <div><p className="text-[10px] text-slate-400">Infra</p><p className="font-bold">{r.infrastructureScore ?? 75}/100</p></div>
+                    <div className="text-right"><p className="text-[10px] text-slate-400">Growth</p><p className="font-bold text-emerald-600">+{r.growthRatePct ?? 0}%</p></div>
+                  </div>
+                  <p className="pt-2 border-t border-slate-100 dark:border-slate-800 text-[11px] font-bold text-ocean-600 dark:text-turquoise-400 flex items-center justify-end gap-1">
+                    Explore Districts &amp; Places →
+                  </p>
                 </div>
-                <p className="mt-3 text-[11px] font-bold text-ocean-600 dark:text-turquoise-400 flex items-center justify-end gap-1">
-                  Explore Districts &amp; Images →
-                </p>
               </div>
             ))}
           </div>
